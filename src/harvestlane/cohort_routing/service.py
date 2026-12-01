@@ -14,7 +14,7 @@ def validate(policy):
 def calibrate(snapshot, request, candidates, observations):
     policy = SignalPolicy.parse(snapshot.policy)
     limits = configure(policy)
-    cohort = pick_route(request, observations, limits)
+    cohort = pick_route(request, observations, limits, candidates)
     report = Counter()
     adjusted = []
     for candidate in candidates:

@@ -23,6 +23,9 @@ class Cohort:
     experiment: str = ''
     reason: str = 'DEFAULT_ROUTE'
     bucket: int | None = None
+    # Experiments that may not serve this request (ended, or tripped open).
+    # Boxes declaring one of these lanes are refused even after a fallback.
+    stopped: tuple = ()
 
 
 def observation_value(entry, *, at, history, key='value', maximum=1.0):
@@ -54,7 +57,7 @@ class WeightSummary:
     def result(cls, origins, adjusted):
         from math import fsum
         real_sources = {'CALIBRATED_PROOF', 'TIME_DECAY', 'LOAD_MEDIAN', 'FEATURE_V1', 'FEATURE_V2', 'ASSIGNED_LANE'}
-        flags = frozenset({'LANE_MISMATCH', 'NOT_EXPERIMENT_SPECIFIC'})
+        flags = frozenset({'LANE_MISMATCH', 'NOT_EXPERIMENT_SPECIFIC', 'STOPPED_LANE'})
         degraded = sum(count for code, count in origins.items() if code not in real_sources and code not in flags)
         return cls(dict(origins), len(adjusted), degraded, sum(hit.signal == 0 for hit in adjusted),
                    round(fsum(hit.signal for hit in adjusted), 7))

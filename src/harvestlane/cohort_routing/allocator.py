@@ -40,23 +40,6 @@ def bucket(scope, subject):
     return int.from_bytes(digest, 'big') * 10000 // (2**64)
 
 
-def pick_route(request, observations, limits):
-    for rule in limits:
-        if not rule.started <= request.at < rule.ends:
-            continue
-        cell = bucket(rule.name, request.actor)
-        if cell >= rule.traffic:
-            continue
-        lane = rule.name + ('.pilot' if bucket(rule.name+'.assignment', request.actor) < 5000 else '.control')
-        outcome = observations.get(lane, {})
-        size = outcome.get('total', 0)
-        bad = outcome.get('failed', 0)
-        if size >= rule.minimum and bad/size >= rule.alarm_rate:
-            return Cohort('standard', rule.name, 'CIRCUIT_OPEN', cell)
-        return Cohort(lane, rule.name, 'ENROLLED', cell)
-    return Cohort()
-
-
 def seen_types(entry):
     choices = entry.get('lanes', [])
     if not isinstance(choices,list):
@@ -69,10 +52,78 @@ def seen_types(entry):
     return supported
 
 
+def experiment_lanes(rule):
+    return {rule.name + '.pilot', rule.name + '.control'}
+
+
+def lane_supply(boxes, lane):
+    # Only a box that declares this lane can carry the fallback sample.
+    # Generic boxes are served by every route and cannot justify one.
+    for candidate in boxes:
+        allowed = seen_types(candidate.row['attributes'])
+        if allowed and lane in allowed:
+            return True
+    return False
+
+
+def experiment_outcome(observations, rule, lane):
+    outcome = observations.get(lane, {})
+    total = outcome.get('total', 0)
+    failed = outcome.get('failed', 0)
+    return total, failed
+
+
+def circuit_open(observations, rule):
+    # The alarm belongs to the experiment, not one channel: a failing pilot
+    # lane must stop the whole experiment, control lane included.
+    total = failed = 0
+    for lane in experiment_lanes(rule):
+        seen, bad = experiment_outcome(observations, rule, lane)
+        total += seen
+        failed += bad
+    return total >= rule.minimum and failed/total >= rule.alarm_rate
+
+
+def pick_route(request, observations, limits, boxes=()):
+    stopped = set()
+    opened = None
+    opened_cell = None
+    for rule in limits:
+        lanes = experiment_lanes(rule)
+        if request.at >= rule.ends:
+            # A discontinued experiment never serves again; its boxes are closed too.
+            stopped |= lanes
+            continue
+        if request.at < rule.started:
+            continue
+        cell = bucket(rule.name, request.actor)
+        if cell >= rule.traffic:
+            continue
+        lane = rule.name + ('.pilot' if bucket(rule.name+'.assignment', request.actor) < 5000 else '.control')
+        if circuit_open(observations, rule):
+            # The whole experiment stops; its boxes must not leak into a later sample.
+            stopped |= lanes
+            if opened is None:
+                opened, opened_cell = rule, cell
+            continue
+        if opened is not None:
+            # A lower-priority experiment may absorb the supply, but only when it
+            # actually brings boxes of its own; otherwise fall back to the control.
+            if lane_supply(boxes, lane):
+                return Cohort(lane, rule.name, 'CIRCUIT_FALLBACK', cell, tuple(sorted(stopped)))
+            continue
+        return Cohort(lane, rule.name, 'ENROLLED', cell, tuple(sorted(stopped)))
+    if opened is not None:
+        return Cohort('standard', opened.name, 'CIRCUIT_OPEN', opened_cell, tuple(sorted(stopped)))
+    return Cohort('standard', '', 'DEFAULT_ROUTE', None, tuple(sorted(stopped)))
+
+
 def weight(row, request, cohort, policy, limits):
     allowed = seen_types(row['attributes'])
     if allowed is None:
         return 0.0, 'BAD_LANE_DECLARATION'
     if not allowed:
         return policy.baseline, 'NOT_EXPERIMENT_SPECIFIC'
+    if cohort.stopped and set(cohort.stopped).intersection(allowed):
+        return 0.0, 'STOPPED_LANE'
     return (1.12, 'ASSIGNED_LANE') if cohort.lane in allowed else (0.0, 'LANE_MISMATCH')

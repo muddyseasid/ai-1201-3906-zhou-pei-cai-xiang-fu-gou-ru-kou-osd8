@@ -23,6 +23,9 @@
 | TRAP-26 | 陈旧激活代际覆盖新变动 | `src/harvestlane/renewal_policy/service.py` | `tests/test_renewal_policy.py::TestCatalog::test_adjacent_versions_compare_epoch` |
 | TRAP-41 | 进程重启不能丢失已发布代际 | `src/harvestlane/renewal_policy/service.py` | `tests/test_renewal_policy.py::TestCatalog::test_commit_and_restart` |
 | TRAP-42 | 熔断聚合只读取请求前已落账的曝光结果 | `src/harvestlane/cohort_routing/service.py` | `tests/test_cohort_routing.py::TestSignal::test_circuit_ignores_future_outcomes` |
+| TRAP-55 | 熔断实验回退只守住对照或只改低优实验都会漏接：是否转投取决于低优实验自身是否有可售箱 | `src/harvestlane/cohort_routing/allocator.py` | `tests/test_cohort_routing.py::TestFallback::test_open_circuit_without_lower_supply_stays_on_control` `tests/test_cohort_routing.py::TestFallback::test_open_circuit_with_lower_supply_routes_to_that_lane` |
+| TRAP-56 | 熔断或停办实验的箱回退后不得放行，也不得混入另一批样本 | `src/harvestlane/cohort_routing/allocator.py` | `tests/test_cohort_routing.py::TestFallback::test_breached_experiment_box_never_enters_the_fallback_sample` `tests/test_cohort_routing.py::TestFallback::test_discontinued_experiment_boxes_do_not_return_on_fallback` |
+| TRAP-57 | 某组配额无箱时不能被别组挪用，未开重分配即留空 | `src/harvestlane/checkout_lane/quota.py` | `tests/test_checkout_lane.py::TestQuota::test_empty_group_keeps_its_quota_when_redistribution_off` `tests/test_checkout_lane.py::TestQuota::test_explicit_redistribution_reclaims_vacant_quota` |
 | TRAP-43 | 空查询无候选也有确定结果 | `src/harvestlane/renewal_recall/service.py` | `tests/test_renewal_recall.py::TestRetrieval::test_empty_request_distinct_from_dirty_row` |
 | TRAP-50 | 通道量纲变更不应改变融合排名 | `src/harvestlane/renewal_recall/service.py` | `tests/test_renewal_recall.py::TestRetrieval::test_fusion_scale_invariance` |
 | TRAP-53 | 加入其他候选不改变已存在候选的信号 | `src/harvestlane/cohort_routing/service.py` | `tests/test_cohort_routing.py::TestSignal::test_candidate_invariance_in_mixed_batch` |

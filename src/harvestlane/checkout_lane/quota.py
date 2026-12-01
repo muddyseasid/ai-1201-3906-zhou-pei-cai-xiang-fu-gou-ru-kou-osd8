@@ -79,8 +79,12 @@ def decide(snapshot, request, cohort, pool, limit, rule):
     bins = defaultdict(deque)
     for hit in canonical_order(pool):
         bins[hit.row['group']].append(hit)
-    budgets = apportion({key: rule.routes.get(key, 1) for key in bins}, limit)
-    taken = dict.fromkeys(bins, 0)
+    # Every configured weight group gets its apportioned quota even when it has
+    # no sellable box this request. Its share is never silently absorbed by a
+    # neighbouring group; only an explicit redistribution may reclaim it.
+    weighted = {key: rule.routes.get(key, 1) for key in set(rule.routes) | set(bins)}
+    budgets = apportion(weighted, limit)
+    taken = dict.fromkeys(budgets, 0)
     queue = {key: budget for key,budget in budgets.items() if budget}
     output = []
     while queue and len(output) < limit:

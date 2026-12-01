@@ -53,3 +53,46 @@ class TestSelection(Base):
         self.assertEqual(sum(output['allocation'].values()),3)
         self.assertEqual(sum(output['planned_allocation'].values()),3)
         self.assertEqual(output['unused_slots'],0)
+
+
+class TestQuota(Base):
+    def setUp(self):
+        super().setUp()
+        self.publish()
+        self.snapshot = self.desk.catalog.read()
+        self.request = Request.parse(QUERY)
+        self.row = record(SAMPLE)
+
+    def pool(self, group, count):
+        return [Candidate(f'{group}-{i}', self.row | {'group':group}, 1.0) for i in range(count)]
+
+    def output(self, hits, redistribute=False, limit=4):
+        policy = dict(self.snapshot.policy)
+        policy['selection'] = dict(policy['selection'], weights={'weekly':3,'monthly':2},
+                                   redistribute=redistribute, max_per_group=10)
+        return choose_with_metrics(replace(self.snapshot, policy=policy),
+                                   replace(self.request, limit=limit), Cohort(), hits)
+
+    def test_empty_group_keeps_its_quota_when_redistribution_off(self):
+        # monthly is weighted but has no box; its share may not move to weekly.
+        out = self.output(self.pool('weekly', 10), redistribute=False)
+        self.assertEqual(out['planned_allocation'], {'weekly':2,'monthly':2})
+        self.assertEqual(out['allocation']['weekly'], 2)
+        self.assertEqual(out['allocation']['monthly'], 0)
+        self.assertEqual(out['unused_slots'], 2)
+        self.assertEqual(len(out['items']), 2)
+
+    def test_empty_group_gap_is_left_open_even_when_neighbour_can_fill(self):
+        # weekly has more boxes than its own quota, but must not absorb monthly's.
+        out = self.output(self.pool('weekly', 10), redistribute=False, limit=6)
+        self.assertEqual(out['planned_allocation'], {'weekly':4,'monthly':2})
+        self.assertEqual(out['allocation'], {'weekly':4,'monthly':0})
+        self.assertEqual(out['unused_slots'], 2)
+
+    def test_explicit_redistribution_reclaims_vacant_quota(self):
+        out = self.output(self.pool('weekly', 10), redistribute=True)
+        self.assertEqual(out['allocation']['weekly'], 4)
+        self.assertEqual(out['unused_slots'], 0)
+        trace = {line['group']:line for line in out['slot_trace']}
+        self.assertEqual(trace['monthly']['decision'], 'short')
+        self.assertEqual(out['totals']['redistributed_entries'], 2)

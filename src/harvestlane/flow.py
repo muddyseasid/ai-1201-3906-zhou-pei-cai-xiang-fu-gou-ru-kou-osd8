@@ -30,6 +30,7 @@ def evaluate(envelope, query, recorder):
     response = choose_with_metrics(envelope,query,cohort,candidates)
     return response | {'filtered':combined,'signals':asdict(bands),'recalled':retrieval['methods'] and len(matches) or 0,
                        'observation_window':window,'search':retrieval,'route':cohort.lane,'experiment':cohort.experiment,'bucket':cohort.bucket,
+                       'stopped_lanes':list(cohort.stopped),
                        'digest':envelope.digest,'at':query.at,'route_reason':cohort.reason}
 
 
